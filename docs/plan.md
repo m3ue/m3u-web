@@ -75,8 +75,7 @@ This repo: the engine, its tests, the demo page and the build. Next, the GitHub 
 
 No change in behavior is expected.
 
-- Depend on the release tarball: `"@m3ue/web": "https://github.com/m3ue/m3u-web/releases/download/v0.1.0/m3ue-web-0.1.0.tgz"`.
-  The lockfile pins its integrity.
+- Depend on the npm package, pinned to an exact version: `"@m3ue/web": "0.1.0"`. The lockfile pins its integrity.
 - `video-player.tsx` calls `attachStream(video, { url, format, live }, callbacks)` and words the error codes with `__()`. The existing
   `lang/*.json` keys cover them, and the engine label (`engineLabel`) gets the `:codec to AAC` wording it has today.
 - Delete `components/player/engine.ts` and `components/player/mediabunny/`, the coder shim and `optimizeDeps.exclude` in
@@ -117,13 +116,11 @@ Then the editor's player draws a track menu, and M3U TV's `setAudioTrack` and `s
 ## Releasing
 
 - Semantic versions, `0.x` while the API settles.
-- A `v*` tag runs `.github/workflows/release.yml`: it checks the tag matches `package.json`, runs the checks, packs the package and
-  attaches the tarball and its `.sha256` to a GitHub release.
-- The apps move to a new version by changing the tarball URL (the editor) or the pinned version and hash (M3U TV).
-- Publishing to the npm registry can come later, without changing the package.
+- A `v*` tag runs `.github/workflows/release.yml`: it checks the tag matches `package.json`, runs the checks, packs the package,
+  publishes that tarball to npm (with provenance, through npm's trusted publishing; a version with a `-` goes out under the `next`
+  tag) and attaches the same tarball and its `.sha256` to a GitHub release.
+- The apps move to a new version by bumping `@m3ue/web` (the editor) or the pinned version and hash (M3U TV).
 
 ## Open decisions
 
-- The package name, `@m3ue/web`: it matters only once it's published to a registry.
-- Release tarballs or the npm registry.
 - Whether M3U TV keeps its Dart probe or calls the package's.

@@ -17,6 +17,10 @@ See [docs/plan.md](docs/plan.md) for how it came out of the two apps and what co
 
 ### With a bundler (M3U Editor)
 
+```sh
+npm install @m3ue/web
+```
+
 ```ts
 import { attachStream, engineLabel, type StreamDetails } from '@m3ue/web';
 
@@ -91,8 +95,9 @@ does, and logs what the engine reports.
 
 ### Release
 
-Bump `version` in `package.json`, add the release to `CHANGELOG.md`, then push a `v<version>` tag. The release workflow attaches
-`m3ue-web-<version>.tgz` and its `.sha256` to a GitHub release.
+Bump `version` in `package.json`, add the release to `CHANGELOG.md`, then push a `v<version>` tag. The release workflow publishes
+the package to npm through npm's trusted publishing (no token: the workflow's OIDC identity is the credential) and attaches the same
+`m3ue-web-<version>.tgz` and its `.sha256` to a GitHub release. A version with a `-` (`0.2.0-beta.1`) goes to npm's `next` tag.
 
 ## License
 
