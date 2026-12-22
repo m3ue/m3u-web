@@ -1,0 +1,55 @@
+{
+    "name": "@m3ue/web",
+    "version": "0.1.0",
+    "description": "The browser playback engine M3U Editor's in-app player and the M3U TV web app share: HLS, MPEG-TS, MKV and live AC-3 audio on a plain <video> element.",
+    "type": "module",
+    "license": "MPL-2.0",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/m3ue/m3u-web.git"
+    },
+    "files": [
+        "dist",
+        "LICENSE"
+    ],
+    "module": "./dist/index.js",
+    "types": "./dist/types/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/types/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./standalone": "./dist/standalone.js",
+        "./package.json": "./package.json"
+    },
+    "sideEffects": [
+        "./dist/standalone.js"
+    ],
+    "scripts": {
+        "build": "vite build && tsc -p tsconfig.build.json && node scripts/copy-licenses.mjs",
+        "typecheck": "tsc --noEmit",
+        "test": "vitest run",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "ci": "npm run format:check && npm run typecheck && npm test && npm run build",
+        "demo": "node scripts/demo-server.mjs",
+        "demo:media": "scripts/make-demo-media.sh"
+    },
+    "engines": {
+        "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+    },
+    "devDependencies": {
+        "@mediabunny/aac-encoder": "1.65.2",
+        "@mediabunny/ac3": "1.65.2",
+        "@mediabunny/dts": "1.65.2",
+        "@mediabunny/truehd": "1.65.2",
+        "@types/node": "^24.19.5",
+        "hls.js": "1.7.5",
+        "mediabunny": "1.65.2",
+        "mpegts.js": "1.8.2",
+        "prettier": "^3.10.3",
+        "typescript": "^5.9.3",
+        "vite": "^8.4.5",
+        "vitest": "^5.1.2"
+    }
+}

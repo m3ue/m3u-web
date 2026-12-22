@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>M3U Web demo</title>
+        <style>
+            body {
+                font:
+                    14px system-ui,
+                    sans-serif;
+                margin: 24px;
+                background: #111;
+                color: #ddd;
+            }
+            video {
+                width: 960px;
+                max-width: 100%;
+                background: #000;
+                display: block;
+                margin: 12px 0;
+            }
+            button {
+                margin: 0 6px 6px 0;
+            }
+            pre {
+                background: #1c1c1c;
+                padding: 12px;
+                white-space: pre-wrap;
+                max-height: 320px;
+                overflow: auto;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>M3U Web demo</h1>
+        <p>
+            Plays <code>demo/media/</code> (<code>scripts/make-demo-media.sh</code>) through the built <code>dist/standalone.js</code>, as the M3U TV
+            web build loads it. Run <code>npm run build</code> first.
+        </p>
+        <div id="sources"></div>
+        <label>URL <input id="url" size="60" /></label>
+        <label>Format <input id="format" size="8" /></label>
+        <label><input id="live" type="checkbox" /> Live</label>
+        <label>Start <input id="start" size="4" value="0" /></label>
+        <label><input id="probe" type="checkbox" /> Probe</label>
+        <button id="play">Play</button>
+        <button id="stop">Stop</button>
+        <video id="video" controls muted playsinline></video>
+        <pre id="log"></pre>
+        <script type="module">
+            const sources = [
+                ['MP4 (native)', '/demo/media/aac.mp4', '', false],
+                ['HLS', '/demo/media/hls/index.m3u8', 'hls', false],
+                ['MPEG-TS AAC', '/demo/media/aac.ts', 'ts', true],
+                ['MPEG-TS AC-3 (converted)', '/demo/media/ac3.ts', 'ts', true],
+                ['MKV AAC', '/demo/media/aac.mkv', 'mkv', false],
+                ['MKV AC-3 5.1 (converted)', '/demo/media/ac3-5.1.mkv', 'mkv', false],
+            ];
+            const $ = (id) => document.getElementById(id);
+            const log = (...parts) => {
+                $('log').textContent +=
+                    `${new Date().toISOString().slice(11, 23)} ${parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ')}\n`;
+            };
+            for (const [label, url, format, live] of sources) {
+                const button = document.createElement('button');
+                button.textContent = label;
+                button.onclick = () => {
+                    $('url').value = url;
+                    $('format').value = format;
+                    $('live').checked = live;
+                    play();
+                };
+                $('sources').append(button);
+            }
+
+            await import('/dist/standalone.js');
+            log('M3uWeb', window.M3uWeb.version, 'loaded');
+
+            const video = $('video');
+            for (const event of ['loadedmetadata', 'playing', 'waiting', 'seeking', 'seeked', 'ended', 'error']) {
+                video.addEventListener(event, () =>
+                    log(`<video> ${event}`, event === 'error' ? (video.error?.message ?? '') : `t=${video.currentTime.toFixed(2)}`),
+                );
+            }
+            let attached = null;
+            async function play() {
+                attached?.destroy();
+                $('log').textContent = '';
+                const options = { url: $('url').value, format: $('format').value, live: $('live').checked, startSeconds: Number($('start').value) };
+                const callbacks = {
+                    onReady: () => {
+                        log('ready');
+                        video.play().catch((error) => log('play() rejected', String(error)));
+                    },
+                    onError: (error) => log('ERROR', error),
+                    onDetails: (details) => log('details', details),
+                };
+                if ($('probe').checked) {
+                    const kind = await window.M3uWeb.probeStreamKind(options.url, options.live);
+                    log('probed', kind);
+                    attached = window.M3uWeb.attachKind(kind, video, options, callbacks);
+                } else {
+                    attached = window.M3uWeb.attachStream(video, options, callbacks);
+                }
+                video.play().catch(() => {});
+            }
+            $('play').onclick = play;
+            $('stop').onclick = () => {
+                attached?.destroy();
+                attached = null;
+                log('stopped');
+            };
+            window.demoPlay = (url, format, live, start = 0) => {
+                $('url').value = url;
+                $('format').value = format;
+                $('live').checked = live;
+                $('start').value = String(start);
+                return play();
+            };
+        </script>
+    </body>
+</html>
