@@ -71,7 +71,8 @@ diagnostics).
 - `onDetails(details)`: what's been learned so far (`engine`, `audioConverted`, `resolution`, `videoCodec`, `audioCodec`,
   `audioChannels`, `bitrate`, `framerate`). Merge each call into the last.
 - `onError({ code, message, detail })`: `code` is one of `unsupported_video`, `unsupported_audio`, `unsupported_format`, `no_video`,
-  `unreadable`, `hls_unsupported`, `mpegts` and `failed` (see `src/types.ts`). `message` is an English fallback.
+  `unreadable`, `hls_unsupported`, `hls`, `mpegts` and `failed` (see `src/types.ts`). `message` is an English fallback. A stream
+  that falls back to native playback reports its errors on the `<video>` element, as a native one does.
 
 The engine leaves the video element's own `error`, `playing` and `waiting` events, and calling `play()`, to the app.
 

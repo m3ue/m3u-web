@@ -26,11 +26,12 @@ export type StreamDetails = {
  * - `no_video`: the MKV has no video track.
  * - `unreadable`: the server sent no media (a broken provider link, an error page).
  * - `hls_unsupported`: no MSE and no native HLS.
- * - `mpegts`: mpegts.js failed (`detail` is its error).
+ * - `hls`: hls.js failed and couldn't recover (`detail` is its error, `manifestLoadError`).
+ * - `mpegts`: mpegts.js failed (`detail` is its error type and detail, `NetworkError: HttpStatusCodeInvalid`).
  * - `failed`: anything else (`detail` is the error's message).
  */
 export type PlaybackErrorCode =
-    'unsupported_video' | 'unsupported_audio' | 'unsupported_format' | 'no_video' | 'unreadable' | 'hls_unsupported' | 'mpegts' | 'failed';
+    'unsupported_video' | 'unsupported_audio' | 'unsupported_format' | 'no_video' | 'unreadable' | 'hls_unsupported' | 'hls' | 'mpegts' | 'failed';
 
 export type PlaybackError = {
     code: PlaybackErrorCode;

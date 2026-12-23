@@ -103,6 +103,11 @@ function nativeCleanup(video: HTMLVideoElement): Attached {
     };
 }
 
+// Fatal errors hls.js may recover from before the stream is reported failed: network ones
+// since the last fragment loaded, media ones since playback last resumed
+const MAX_NETWORK_RECOVERIES = 1;
+const MAX_MEDIA_RECOVERIES = 2;
+
 function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: number, callbacks: Callbacks): Attached {
     if (!Hls.isSupported()) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -138,6 +143,19 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
     });
     let fallback: Attached | null = null;
     let fragmentErrors = 0;
+    let networkRecoveries = 0;
+    let mediaRecoveries = 0;
+    let failed = false;
+    const fail = (detail: string) => {
+        if (failed) return;
+        failed = true;
+        hls.stopLoad();
+        callbacks.onError(playbackError('hls', detail));
+    };
+    const recovered = () => {
+        mediaRecoveries = 0;
+    };
+    video.addEventListener('playing', recovered);
     const toNative = () => {
         hls.destroy();
         fallback = withStart(video, start, attachNative(video, url, callbacks));
@@ -159,6 +177,7 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
     });
     hls.on(Hls.Events.FRAG_LOADED, () => {
         fragmentErrors = 0;
+        networkRecoveries = 0;
     });
     hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
         const level = hls.levels[data.level];
@@ -167,8 +186,9 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
         }
     });
     hls.on(Hls.Events.ERROR, (_, data) => {
+        if (failed || fallback) return;
         const code = data.response?.code;
-        const fragmentError = data.details?.includes('FRAG_LOAD_ERROR');
+        const fragmentError = data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT;
         // Segments the browser may not fetch through hls.js play natively instead
         if ((code === 401 || code === 403) && fragmentError) {
             toNative();
@@ -176,8 +196,18 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
         }
         if (data.fatal) {
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                // hls.js has already retried the request itself. Without a manifest there's
+                // nothing for startLoad() to resume, so that fails at once
+                if (hls.levels.length === 0 || ++networkRecoveries > MAX_NETWORK_RECOVERIES) {
+                    fail(data.details);
+                    return;
+                }
                 hls.startLoad();
             } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                if (++mediaRecoveries > MAX_MEDIA_RECOVERIES) {
+                    fail(data.details);
+                    return;
+                }
                 hls.recoverMediaError();
             } else {
                 toNative();
@@ -188,6 +218,7 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
     });
     return {
         destroy: () => {
+            video.removeEventListener('playing', recovered);
             if (fallback) {
                 fallback.destroy();
             } else {
@@ -278,7 +309,7 @@ function startMpegTs(
         });
         callbacks.onReady();
     });
-    player.on(mpegts.Events.ERROR, (_type: string, details: string, info?: { code?: number }) => {
+    player.on(mpegts.Events.ERROR, (type: string, details: string, info?: { code?: number }) => {
         // The browser turned a track's codec down. That doesn't say which (Firefox leaves it
         // out), but AC-3 audio is the usual reason
         if (details === 'MediaMSEError' && info?.code === NOT_SUPPORTED_ERROR_CODE) {
@@ -289,7 +320,7 @@ function startMpegTs(
             callbacks.onError(playbackError('unsupported_format'));
             return;
         }
-        callbacks.onError(playbackError('mpegts', details));
+        callbacks.onError(playbackError('mpegts', `${type}: ${details}`));
     });
     return {
         destroy: () => {

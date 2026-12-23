@@ -49,6 +49,7 @@ const MESSAGES: Record<PlaybackErrorCode, (detail: string) => string> = {
     no_video: () => 'This MKV file has no video track.',
     unreadable: () => "The server didn't return a playable video file. The provider may be down, or this title's link may be broken.",
     hls_unsupported: () => 'HLS is not supported in this browser',
+    hls: (detail) => `HLS: ${detail || 'Unknown error'}`,
     mpegts: (detail) => `MPEG-TS: ${detail || 'Unknown error'}`,
     failed: (detail) => detail || 'Playback failed',
 };

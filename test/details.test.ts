@@ -34,5 +34,6 @@ describe('playbackError', () => {
 
     test('keeps the library message as the detail', () => {
         expect(playbackError('mpegts', 'NetworkError')).toEqual({ code: 'mpegts', message: 'MPEG-TS: NetworkError', detail: 'NetworkError' });
+        expect(playbackError('hls', 'manifestLoadError')).toEqual({ code: 'hls', message: 'HLS: manifestLoadError', detail: 'manifestLoadError' });
     });
 });

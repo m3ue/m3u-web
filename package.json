@@ -1,6 +1,6 @@
 {
     "name": "@m3ue/web",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "description": "The browser playback engine M3U Editor's in-app player and the M3U TV web app share: HLS, MPEG-TS, MKV and live AC-3 audio on a plain <video> element.",
     "type": "module",
     "license": "MPL-2.0",
