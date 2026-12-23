@@ -56,14 +56,14 @@ The chunks load relative to `standalone.js`, so `dist/` can sit at any path.
 ## API
 
 - `attachStream(video, options, callbacks)`: picks the player from `options.format` (`hls`, `m3u8`, `ts`, `mpegts`, `mkv`), else the
-  URL's extension, and attaches the stream. Returns `{ destroy() }`.
+  URL's extension, and attaches the stream. Returns `{ destroy(), tracks(), setAudioTrack(id), setSubtitleTrack(id) }`.
 - `attachKind(kind, video, options, callbacks)`: the same with the player already picked.
 - `probeStreamKind(url, live, init?)`: asks the server which player a stream needs (a GET whose body it cancels once the headers are in).
   `streamKindForResponse` and `streamKindForFormat` are the rules it and `attachStream` use.
 - `codecName(codec)`, `engineLabel(details)`: English display names.
 
-`options`: `url`, `live`, `format`, `startSeconds` (recordings and titles) and `mkvAudio: false` (play an MKV's video alone, for
-diagnostics).
+`options`: `url`, `live`, `format`, `startSeconds` (recordings and titles), `subtitles` (subtitle files, `{ url, label?, language? }`,
+SRT or WebVTT) and `mkvAudio: false` (play an MKV's video alone, for diagnostics).
 
 `callbacks`:
 
@@ -73,6 +73,23 @@ diagnostics).
 - `onError({ code, message, detail })`: `code` is one of `unsupported_video`, `unsupported_audio`, `unsupported_format`, `no_video`,
   `unreadable`, `hls_unsupported`, `hls`, `mpegts` and `failed` (see `src/types.ts`). `message` is an English fallback. A stream
   that falls back to native playback reports its errors on the `<video>` element, as a native one does.
+- `onTracks({ audio, subtitles, audioId, subtitleId })` (optional): the tracks and the picked ones, whenever either changes. Each
+  track is `{ id, label, language?, codec?, channels? }`; a null `subtitleId` is subtitles off.
+
+### Tracks
+
+Pick with `setAudioTrack(id)` and `setSubtitleTrack(id)` (null turns subtitles off), using the ids `onTracks` gave. Where they come
+from:
+
+| Engine            | Audio                                                  | Subtitles                    |
+| ----------------- | ------------------------------------------------------ | ---------------------------- |
+| HLS (hls.js)      | The audio renditions                                   | The WebVTT renditions        |
+| MKV               | Each track that plays, as it is or converted to AAC    | None (Mediabunny reads none) |
+| MPEG-TS           | None                                                   | None                         |
+| Native and Safari | The element's audio tracks, where the browser has them | Its subtitle text tracks     |
+
+The `subtitles` files are offered beside these for every engine. Subtitles show as the element's own text tracks, so style them with
+`video::cue`.
 
 The engine leaves the video element's own `error`, `playing` and `waiting` events, and calling `play()`, to the app.
 
@@ -90,7 +107,8 @@ npm run ci           # all of the above, plus the format check
 
 ### The demo page
 
-`npm run demo:media` makes a minute of test media in each format the engine plays (needs ffmpeg with libx264). Then `npm run build`
+`npm run demo:media` makes a minute of test media in each format the engine plays, and files with several audio tracks (each a
+different tone) and subtitles (needs ffmpeg with libx264 and libopus). Then `npm run build`
 and `npm run demo` serve the demo at http://localhost:5199/demo/. It plays them through `dist/standalone.js`, as the M3U TV web build
 does, and logs what the engine reports.
 

@@ -3,7 +3,11 @@ import mpegts from 'mpegts.js';
 
 import { absolute, streamKindForFormat } from './detect';
 import { codecName, errorMessage, playbackError } from './details';
+import { makeTrack, nativeTracks, type TrackControl, TrackHub } from './tracks';
 import type { Attached, AttachOptions, Callbacks, StreamKind } from './types';
+
+/** What each player hands back; the tracks go through the hub. */
+type Player = { destroy: () => void };
 
 /**
  * Attaches a stream to a video element: HLS through hls.js (or Safari's own), MPEG-TS through
@@ -20,20 +24,48 @@ export function attachStream(video: HTMLVideoElement, options: AttachOptions, ca
 export function attachKind(kind: StreamKind, video: HTMLVideoElement, options: AttachOptions, callbacks: Callbacks): Attached {
     const url = absolute(options.url);
     const start = !options.live && options.startSeconds && options.startSeconds > 0 ? options.startSeconds : 0;
+    const hub = new TrackHub(
+        video,
+        (options.subtitles ?? []).map((subtitle) => ({ ...subtitle, url: absolute(subtitle.url) })),
+        callbacks.onTracks,
+    );
+    const player = attachPlayer(kind, video, url, options, start, callbacks, hub);
+    // The external subtitles are there from the start
+    hub.changed();
+    return {
+        destroy: () => {
+            player.destroy();
+            hub.destroy();
+        },
+        tracks: () => hub.tracks(),
+        setAudioTrack: (id) => hub.setAudioTrack(id),
+        setSubtitleTrack: (id) => hub.setSubtitleTrack(id),
+    };
+}
+
+function attachPlayer(
+    kind: StreamKind,
+    video: HTMLVideoElement,
+    url: string,
+    options: AttachOptions,
+    start: number,
+    callbacks: Callbacks,
+    hub: TrackHub,
+): Player {
     switch (kind) {
         case 'hls':
-            return attachHls(video, url, options.live, start, callbacks);
+            return attachHls(video, url, options.live, start, callbacks, hub);
         case 'mpegts':
-            return withStart(video, start, attachMpegTs(video, url, options.live, callbacks));
+            return withStart(video, start, attachMpegTs(video, url, options.live, callbacks, hub));
         case 'mkv':
-            return attachMkv(video, url, start, options.mkvAudio !== false, callbacks);
+            return attachMkv(video, url, start, options.mkvAudio !== false, callbacks, hub);
         case 'native':
-            return withStart(video, start, attachNative(video, url, callbacks));
+            return withStart(video, start, attachNative(video, url, callbacks, hub));
     }
 }
 
 /** Seeks to `start` once the source has its metadata. */
-function withStart(video: HTMLVideoElement, start: number, attached: Attached): Attached {
+function withStart(video: HTMLVideoElement, start: number, attached: Player): Player {
     if (!start) return attached;
     const seek = () => {
         video.currentTime = start;
@@ -51,10 +83,12 @@ function withStart(video: HTMLVideoElement, start: number, attached: Attached): 
  * An MKV's packets copied into fragmented MP4 in the browser (`mediabunny/mkv-player.ts`), so it
  * plays and seeks like any file without a transcode. Mediabunny loads with the first MKV.
  */
-function attachMkv(video: HTMLVideoElement, url: string, start: number, audio: boolean, callbacks: Callbacks): Attached {
+function attachMkv(video: HTMLVideoElement, url: string, start: number, audio: boolean, callbacks: Callbacks, hub: TrackHub): Player {
     callbacks.onDetails({ engine: 'mkv' });
     let destroyed = false;
     let playback: { destroy: () => void } | null = null;
+    const detailsFor = (switched: { audioCodec: string | null; audioConverted: boolean }) =>
+        callbacks.onDetails({ audioCodec: codecName(switched.audioCodec), audioConverted: switched.audioConverted });
     void import('./mediabunny/mkv-player').then(
         async ({ openMkv }) => {
             if (destroyed) return;
@@ -75,6 +109,18 @@ function attachMkv(video: HTMLVideoElement, url: string, start: number, audio: b
                 audioCodec: codecName(opened.audioCodec),
                 audioConverted: opened.audioConverted,
             });
+            hub.setEngine({
+                get: () => ({ audio: opened.audioTracks, audioId: opened.audioId(), subtitles: [], subtitleId: null }),
+                setAudio: (id) => {
+                    void opened.switchAudio(id).then((switched) => {
+                        if (destroyed || !switched) return;
+                        hub.changed();
+                        detailsFor(switched);
+                    });
+                    hub.changed();
+                },
+                setSubtitle: () => {},
+            });
             callbacks.onReady();
         },
         (error: unknown) => callbacks.onError(playbackError('failed', errorMessage(error))),
@@ -87,15 +133,19 @@ function attachMkv(video: HTMLVideoElement, url: string, start: number, audio: b
     };
 }
 
-function attachNative(video: HTMLVideoElement, url: string, callbacks: Callbacks): Attached {
+function attachNative(video: HTMLVideoElement, url: string, callbacks: Callbacks, hub: TrackHub): Player {
     callbacks.onDetails({ engine: 'native' });
     video.src = url;
-    return nativeCleanup(video);
+    return nativeCleanup(video, hub);
 }
 
-function nativeCleanup(video: HTMLVideoElement): Attached {
+/** The element's own tracks, and its source let go on destroy. */
+function nativeCleanup(video: HTMLVideoElement, hub: TrackHub): Player {
+    const tracks = nativeTracks(video, hub);
+    hub.setEngine(tracks.control);
     return {
         destroy: () => {
+            tracks.destroy();
             video.pause();
             video.removeAttribute('src');
             video.load();
@@ -108,12 +158,12 @@ function nativeCleanup(video: HTMLVideoElement): Attached {
 const MAX_NETWORK_RECOVERIES = 1;
 const MAX_MEDIA_RECOVERIES = 2;
 
-function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: number, callbacks: Callbacks): Attached {
+function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: number, callbacks: Callbacks, hub: TrackHub): Player {
     if (!Hls.isSupported()) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
             callbacks.onDetails({ engine: 'hls-native' });
             video.src = url;
-            return withStart(video, start, nativeCleanup(video));
+            return withStart(video, start, nativeCleanup(video, hub));
         }
         callbacks.onError(playbackError('hls_unsupported'));
         return { destroy: () => {} };
@@ -141,7 +191,7 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
         fragLoadingMaxRetry: 6,
         fragLoadingRetryDelay: live ? 1000 : 1500,
     });
-    let fallback: Attached | null = null;
+    let fallback: Player | null = null;
     let fragmentErrors = 0;
     let networkRecoveries = 0;
     let mediaRecoveries = 0;
@@ -158,8 +208,18 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
     video.addEventListener('playing', recovered);
     const toNative = () => {
         hls.destroy();
-        fallback = withStart(video, start, attachNative(video, url, callbacks));
+        fallback = withStart(video, start, attachNative(video, url, callbacks, hub));
     };
+    hub.setEngine(hlsTracks(hls));
+    for (const event of [
+        Hls.Events.MANIFEST_PARSED,
+        Hls.Events.AUDIO_TRACKS_UPDATED,
+        Hls.Events.AUDIO_TRACK_SWITCHED,
+        Hls.Events.SUBTITLE_TRACKS_UPDATED,
+        Hls.Events.SUBTITLE_TRACK_SWITCH,
+    ] as const) {
+        hls.on(event, hub.changed);
+    }
     hls.loadSource(url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -230,6 +290,34 @@ function attachHls(video: HTMLVideoElement, url: string, live: boolean, start: n
     };
 }
 
+/** hls.js's renditions: ids are indexes into its lists, and subtitle track -1 is off. */
+function hlsTracks(hls: Hls): TrackControl {
+    return {
+        get: () => ({
+            audio: hls.audioTracks.map((track, i) =>
+                makeTrack(String(i), i, {
+                    name: track.name,
+                    language: track.lang,
+                    codec: track.audioCodec?.split('.')[0],
+                    channels: track.channels ? Number.parseInt(track.channels, 10) : undefined,
+                }),
+            ),
+            audioId: hls.audioTrack >= 0 && hls.audioTracks.length > 0 ? String(hls.audioTrack) : null,
+            subtitles: hls.subtitleTracks.map((track, i) => makeTrack(String(i), i, { name: track.name, language: track.lang })),
+            subtitleId: hls.subtitleTrack >= 0 ? String(hls.subtitleTrack) : null,
+        }),
+        setAudio: (id) => {
+            const index = Number(id);
+            if (index >= 0 && index < hls.audioTracks.length) hls.audioTrack = index;
+        },
+        setSubtitle: (id) => {
+            const index = id === null ? -1 : Number(id);
+            hls.subtitleDisplay = index >= 0;
+            if (index < hls.subtitleTracks.length) hls.subtitleTrack = index;
+        },
+    };
+}
+
 type CustomLoader = NonNullable<NonNullable<Parameters<typeof mpegts.createPlayer>[1]>['customLoader']>;
 
 // DOMException's legacy code for NotSupportedError
@@ -239,11 +327,11 @@ const NOT_SUPPORTED_ERROR_CODE = 9;
  * MPEG-TS through mpegts.js. When the browser turns a track's codec down (AC-3 audio, usually),
  * it starts again through the loader that converts the audio to AAC (`mediabunny/live-audio-loader.ts`).
  */
-function attachMpegTs(video: HTMLVideoElement, url: string, live: boolean, callbacks: Callbacks): Attached {
+function attachMpegTs(video: HTMLVideoElement, url: string, live: boolean, callbacks: Callbacks, hub: TrackHub): Player {
     if (!mpegts.getFeatureList().mseLivePlayback) {
-        return attachNative(video, url, callbacks);
+        return attachNative(video, url, callbacks, hub);
     }
-    let current: Attached = { destroy: () => {} };
+    let current: Player = { destroy: () => {} };
     let destroyed = false;
     const start = (customLoader?: CustomLoader) => {
         current = startMpegTs(video, url, live, callbacks, customLoader, () => {
@@ -276,7 +364,7 @@ function startMpegTs(
     callbacks: Callbacks,
     customLoader: CustomLoader | undefined,
     convertAudio: () => void,
-): Attached {
+): Player {
     callbacks.onDetails({ engine: 'mpegts', audioConverted: !!customLoader });
     const player = mpegts.createPlayer(
         { type: 'mpegts', url, isLive: live, cors: true },

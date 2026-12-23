@@ -2,6 +2,12 @@ import type { PlaybackError, PlaybackErrorCode, StreamDetails } from './types';
 
 const CODEC_NAMES: Record<string, string> = {
     avc: 'H.264',
+    avc1: 'H.264',
+    hvc1: 'HEVC',
+    hev1: 'HEVC',
+    mp4a: 'AAC',
+    'ac-3': 'AC-3',
+    'ec-3': 'E-AC-3',
     hevc: 'HEVC',
     vp8: 'VP8',
     vp9: 'VP9',

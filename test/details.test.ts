@@ -6,6 +6,7 @@ describe('codecName', () => {
     test('names known codecs and upper-cases the rest', () => {
         expect(codecName('eac3')).toBe('E-AC-3');
         expect(codecName('avc')).toBe('H.264');
+        expect(codecName('mp4a')).toBe('AAC');
         expect(codecName('pcm-s16')).toBe('PCM-S16');
         expect(codecName(null)).toBeUndefined();
     });

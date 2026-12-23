@@ -43,9 +43,18 @@
         <label><input id="live" type="checkbox" /> Live</label>
         <label>Start <input id="start" size="4" value="0" /></label>
         <label><input id="probe" type="checkbox" /> Probe</label>
+        <label><input id="subtitles" type="checkbox" /> Subtitle files</label>
         <button id="play">Play</button>
         <button id="stop">Stop</button>
         <video id="video" controls muted playsinline></video>
+        <label
+            >Audio
+            <select id="audio"></select
+        ></label>
+        <label
+            >Subtitles
+            <select id="subtitle"></select
+        ></label>
         <pre id="log"></pre>
         <script type="module">
             const sources = [
@@ -55,6 +64,13 @@
                 ['MPEG-TS AC-3 (converted)', '/demo/media/ac3.ts', 'ts', true],
                 ['MKV AAC', '/demo/media/aac.mkv', 'mkv', false],
                 ['MKV AC-3 5.1 (converted)', '/demo/media/ac3-5.1.mkv', 'mkv', false],
+                ['MKV 3 audio tracks', '/demo/media/tracks.mkv', 'mkv', false],
+                ['MP4 2 audio tracks', '/demo/media/tracks.mp4', '', false],
+                ['HLS audio and subtitles', '/demo/media/hls-tracks/index.m3u8', 'hls', false],
+            ];
+            const subtitleFiles = [
+                { url: '/demo/media/subtitles.srt', language: 'en' },
+                { url: '/demo/media/subtitles.vtt', label: 'Deutsch (file)', language: 'de' },
             ];
             const $ = (id) => document.getElementById(id);
             const log = (...parts) => {
@@ -86,7 +102,13 @@
             async function play() {
                 attached?.destroy();
                 $('log').textContent = '';
-                const options = { url: $('url').value, format: $('format').value, live: $('live').checked, startSeconds: Number($('start').value) };
+                const options = {
+                    url: $('url').value,
+                    format: $('format').value,
+                    live: $('live').checked,
+                    startSeconds: Number($('start').value),
+                    subtitles: $('subtitles').checked ? subtitleFiles : [],
+                };
                 const callbacks = {
                     onReady: () => {
                         log('ready');
@@ -94,6 +116,10 @@
                     },
                     onError: (error) => log('ERROR', error),
                     onDetails: (details) => log('details', details),
+                    onTracks: (tracks) => {
+                        log('tracks', tracks);
+                        showTracks(tracks);
+                    },
                 };
                 if ($('probe').checked) {
                     const kind = await window.M3uWeb.probeStreamKind(options.url, options.live);
@@ -104,12 +130,26 @@
                 }
                 video.play().catch(() => {});
             }
+            function showTracks(tracks) {
+                const fill = (select, list, selected, off) => {
+                    select.replaceChildren(
+                        ...(off ? [new Option('Off', '')] : []),
+                        ...list.map((track) => new Option(track.label, track.id, false, track.id === selected)),
+                    );
+                    select.value = selected ?? '';
+                };
+                fill($('audio'), tracks.audio, tracks.audioId, false);
+                fill($('subtitle'), tracks.subtitles, tracks.subtitleId, true);
+            }
+            $('audio').onchange = () => attached?.setAudioTrack($('audio').value);
+            $('subtitle').onchange = () => attached?.setSubtitleTrack($('subtitle').value || null);
             $('play').onclick = play;
             $('stop').onclick = () => {
                 attached?.destroy();
                 attached = null;
                 log('stopped');
             };
+            window.demoAttached = () => attached;
             window.demoPlay = (url, format, live, start = 0) => {
                 $('url').value = url;
                 $('format').value = format;

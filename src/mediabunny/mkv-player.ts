@@ -28,7 +28,8 @@ import {
     UrlSource,
 } from 'mediabunny';
 
-import type { PlaybackErrorCode } from '../types';
+import { makeTrack } from '../tracks';
+import type { PlaybackErrorCode, Track } from '../types';
 import { canConvertAudio, loadAudioConversion } from './extensions';
 
 // The SourceBuffer budget. Chromium caps a video SourceBuffer at roughly 150 MB, so the copy keeps
@@ -98,8 +99,17 @@ export type MkvPlayback = {
     videoCodec: string | null;
     audioCodec: string | null;
     audioConverted: boolean;
+    /** The audio tracks that can play here, as they or converted to AAC (ids are the MKV's track ids). */
+    audioTracks: Track[];
+    /** The playing audio track's id (or the one being switched to). */
+    audioId: () => string | null;
+    /** Plays another audio track from the playhead. Resolves to what now plays, or null when nothing changed. */
+    switchAudio: (id: string) => Promise<{ audioCodec: string | null; audioConverted: boolean } | null>;
     destroy: () => void;
 };
+
+/** An audio track the browser plays as it is (`convert` false) or after conversion to AAC. */
+type UsableAudio = { track: InputAudioTrack; convert: boolean; info: Track };
 
 class MkvPlayer {
     private destroyed = false;
@@ -115,6 +125,10 @@ class MkvPlayer {
     private videoTrack: InputVideoTrack | null = null;
     private audioTrack: InputAudioTrack | null = null;
     private convertAudio = false;
+    private usableAudio: UsableAudio[] = [];
+    private switchToken: object | null = null;
+    private pendingAudioId: string | null = null;
+    private sourceBufferType: string | null = null;
     private duration = 0;
     private mediaSource: MediaSource | null = null;
     private objectUrl: string | null = null;
@@ -154,17 +168,21 @@ class MkvPlayer {
         const includeAudio = this.options.audio !== false;
         const audioTracks = includeAudio ? await input.getAudioTracks() : [];
         const primaryAudio = includeAudio ? await input.getPrimaryAudioTrack() : null;
-        const ordered = primaryAudio ? [primaryAudio, ...audioTracks.filter((track) => track !== primaryAudio)] : audioTracks;
-        for (const track of ordered) {
-            if (mseSupports('audio', await track.getCodecParameterString())) {
-                this.audioTrack = track;
-                break;
-            }
-            if (canConvertAudio(track.codec) && mseSupports('audio', AAC_CODEC_STRING)) {
-                this.audioTrack = track;
-                this.convertAudio = true;
-                break;
-            }
+        for (const [index, track] of audioTracks.entries()) {
+            const convert = !mseSupports('audio', await track.getCodecParameterString());
+            if (convert && !(canConvertAudio(track.codec) && mseSupports('audio', AAC_CODEC_STRING))) continue;
+            const info = makeTrack(String(track.id), index, {
+                name: await track.getName(),
+                language: await track.getLanguageCode(),
+                codec: track.codec,
+                channels: await track.getNumberOfChannels(),
+            });
+            this.usableAudio.push({ track, convert, info });
+        }
+        const picked = this.usableAudio.find((usable) => usable.track === primaryAudio) ?? this.usableAudio[0];
+        if (picked) {
+            this.audioTrack = picked.track;
+            this.convertAudio = picked.convert;
         }
         if (!this.audioTrack && audioTracks.length > 0) {
             const codecs = [...new Set(audioTracks.map((track) => track.codec ?? 'unknown'))];
@@ -194,8 +212,33 @@ class MkvPlayer {
             videoCodec: this.videoTrack?.codec ?? null,
             audioCodec: this.audioTrack?.codec ?? null,
             audioConverted: this.convertAudio,
+            audioTracks: this.usableAudio.map((usable) => usable.info),
+            audioId: () => this.pendingAudioId ?? (this.audioTrack ? String(this.audioTrack.id) : null),
+            switchAudio: (id) => this.switchAudio(id),
             destroy: () => this.destroy(),
         };
+    }
+
+    /**
+     * Restarts the copy at the playhead with another audio track. The new session's init segment
+     * carries the new track, and `ensureSourceBuffer` moves the SourceBuffer to its codec.
+     */
+    private async switchAudio(id: string) {
+        const usable = this.usableAudio.find((one) => String(one.track.id) === id);
+        if (!usable || this.destroyed || !this.mediaSource) return null;
+        const token = {};
+        this.switchToken = token;
+        this.pendingAudioId = id;
+        try {
+            if (usable.convert && usable.track.codec) await loadAudioConversion(usable.track.codec);
+        } finally {
+            if (this.switchToken === token) this.pendingAudioId = null;
+        }
+        if (this.destroyed || this.switchToken !== token || usable.track === this.audioTrack) return null;
+        this.audioTrack = usable.track;
+        this.convertAudio = usable.convert;
+        await this.restartAt(this.video.currentTime);
+        return { audioCodec: usable.track.codec ?? null, audioConverted: usable.convert };
     }
 
     // Copy sessions
@@ -456,9 +499,16 @@ class MkvPlayer {
     }
 
     private async ensureSourceBuffer(session: Session) {
-        if (this.sourceBuffer) return;
         const mimeType = await session.mimeType!;
-        this.sourceBuffer = this.mediaSource!.addSourceBuffer(mimeType);
+        if (!this.sourceBuffer) {
+            this.sourceBuffer = this.mediaSource!.addSourceBuffer(mimeType);
+        } else if (mimeType !== this.sourceBufferType) {
+            // Another audio track, with another codec
+            await this.whenIdle();
+            if (session.cancelled) return;
+            this.sourceBuffer.changeType(mimeType);
+        }
+        this.sourceBufferType = mimeType;
     }
 
     /**

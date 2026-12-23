@@ -101,13 +101,14 @@ This changes how M3U TV's web build plays HLS and MPEG-TS (the editor's tuning a
 
 In the package, in this order:
 
-1. A track API: `Attached` gains `audioTracks()`, `setAudioTrack(id)`, `subtitleTracks()` and `setSubtitleTrack(id)`, with an
-   `onTracks` callback.
-2. HLS audio and subtitle tracks, which hls.js already exposes.
+1. A track API: `Attached` gains `tracks()`, `setAudioTrack(id)` and `setSubtitleTrack(id)`, with an `onTracks` callback. Done in
+   0.3.0.
+2. HLS audio and subtitle tracks, which hls.js already exposes, and the native element's own. Done in 0.3.0.
 3. External subtitles: an SRT or WebVTT URL, converted to WebVTT and added as a `<track>`. This brings M3U TV's online subtitles to its
-   web build.
-4. MKV audio tracks: start a new copy session with the picked track.
-5. MKV embedded subtitles, if Mediabunny can read their packets (to check).
+   web build. Done in 0.3.0.
+4. MKV audio tracks: start a new copy session with the picked track. Done in 0.3.0.
+5. MKV embedded subtitles: blocked. Mediabunny 1.65 reads only video and audio tracks (it has no input subtitle track), so there are
+   no packets to read. Revisit when it does.
 
 DVB and teletext subtitles in live MPEG-TS are out of scope: mpegts.js doesn't read them.
 

@@ -52,6 +52,37 @@ export type AttachOptions = {
     startSeconds?: number;
     /** Plays an MKV's video alone (diagnostics: checks the copy and seek path on a file whose audio can't play). */
     mkvAudio?: boolean;
+    /** Subtitle files to offer beside the stream's own tracks (SRT or WebVTT, read with the page's credentials). */
+    subtitles?: ExternalSubtitle[];
+};
+
+/** A subtitle file beside the stream. */
+export type ExternalSubtitle = {
+    url: string;
+    label?: string;
+    /** A language code (`en`, `eng`, `pt-BR`). */
+    language?: string;
+};
+
+/**
+ * An audio or subtitle track the viewer may pick. `label` is an English fallback (the track's
+ * name, else its language, with an audio track's codec and channels); apps may word their own
+ * from `language`, `codec` and `channels`.
+ */
+export type Track = {
+    id: string;
+    label: string;
+    language?: string;
+    codec?: string;
+    channels?: number;
+};
+
+/** The stream's tracks and which are on. A null `subtitleId` is subtitles off. */
+export type Tracks = {
+    audio: Track[];
+    subtitles: Track[];
+    audioId: string | null;
+    subtitleId: string | null;
 };
 
 export type Callbacks = {
@@ -60,7 +91,18 @@ export type Callbacks = {
     onError: (error: PlaybackError) => void;
     /** Called as more is learned; merge each into what came before. */
     onDetails: (details: Partial<StreamDetails>) => void;
+    /** The tracks, whenever they or the picked ones change (each call is the whole set). */
+    onTracks?: (tracks: Tracks) => void;
 };
 
-/** A stream attached to a video element; `destroy()` lets it go. */
-export type Attached = { destroy: () => void };
+/** A stream attached to a video element. */
+export type Attached = {
+    /** Lets the stream go. */
+    destroy: () => void;
+    /** The tracks as they are now. */
+    tracks: () => Tracks;
+    /** Picks an audio track by its id. */
+    setAudioTrack: (id: string) => void;
+    /** Picks a subtitle track by its id, or turns subtitles off with null. */
+    setSubtitleTrack: (id: string | null) => void;
+};
