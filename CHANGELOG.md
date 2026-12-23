@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-23)
 
 - Tracks: `Attached` has `tracks()`, `setAudioTrack(id)` and `setSubtitleTrack(id | null)`, and the new `onTracks` callback reports
   the tracks whenever they or the picked ones change. Each track has an English `label` (`English (AC-3, 5.1)`), and its `language`,
